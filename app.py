@@ -45,13 +45,11 @@ uploaded_pdf = st.file_uploader("Upload your lecture PDF", type="pdf")
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# Embed the PDF ONLY ONCE when a new file is uploaded (saves API calls & time)
 if uploaded_pdf and st.session_state.get("pdf_name") != uploaded_pdf.name:
     with st.spinner("Chunking and indexing PDF..."):
         chunks, total_pages = chunk_pdf(uploaded_pdf)
-        # Cap at 40 chunks for fast free-tier testing
         chunks = chunks[:40]
-        vectors = [get_embedding(c) for c in chunks]
+        vectors = [get_embedding(c) for c in chunks] if chunks else []
         st.session_state.chunks = chunks
         st.session_state.vectors = vectors
         st.session_state.total_pages = total_pages
@@ -63,36 +61,50 @@ for msg in st.session_state.messages:
         st.write(msg["content"])
 
 if uploaded_pdf:
-    st.caption(
-        f"Indexed {len(st.session_state.chunks)} chunks across {st.session_state.total_pages} pages"
-    )
+    if not st.session_state.chunks:
+        st.error("No readable text found in this PDF (it may be scanned images). Please upload a text-based PDF.")
+    else:
+        st.caption(
+            f"Indexed {len(st.session_state.chunks)} chunks across {st.session_state.total_pages} pages"
+        )
 
-    if question := st.chat_input("Ask anything about your PDF..."):
-        st.chat_message("user").write(question)
-        st.session_state.messages.append({"role": "user", "content": question})
+        if question := st.chat_input("Ask anything about your PDF..."):
+            st.chat_message("user").write(question)
+            st.session_state.messages.append({"role": "user", "content": question})
 
-        with st.spinner("Searching relevant chunks..."):
-            q_vec = get_embedding(question)
-            # Score every chunk and pick the top 4 most relevant
-            scored = [
-                (cosine_similarity(q_vec, vec), chunk)
-                for vec, chunk in zip(st.session_state.vectors, st.session_state.chunks)
-            ]
-            scored.sort(key=lambda x: x[0], reverse=True)
-            top_context = "\n\n---\n\n".join(chunk for _, chunk in scored[:4])
+            try:
+                with st.spinner("Searching relevant chunks..."):
+                    q_vec = get_embedding(question)
+                    scored = [
+                        (cosine_similarity(q_vec, vec), chunk)
+                        for vec, chunk in zip(
+                            st.session_state.vectors, st.session_state.chunks
+                        )
+                    ]
+                    scored.sort(key=lambda x: x[0], reverse=True)
+                    top_context = "\n\n---\n\n".join(chunk for _, chunk in scored[:4])
 
-            prompt = (
-                f"Document metadata: Total pages = {st.session_state.total_pages}.\n"
-                f"Answer in {style} style using ONLY the document metadata and these retrieved excerpts. "
-                f"Cite [Page X] when relevant.\n\n"
-                f"Excerpts:\n{top_context}\n\nQuestion: {question}"
-            )
-        
-            response = client.models.generate_content(
-                model="gemini-3.5-flash-lite", contents=prompt
-            )
+                    prompt = (
+                        f"Document metadata: Total pages = {st.session_state.total_pages}.\n"
+                        f"Answer in {style} style using ONLY the document metadata and these retrieved excerpts. "
+                        f"Cite [Page X] when relevant.\n\n"
+                        f"Excerpts:\n{top_context}\n\nQuestion: {question}"
+                    )
+                    response = client.models.generate_content(
+                        model="gemini-3.5-flash-lite", contents=prompt
+                    )
 
-        st.chat_message("assistant").write(response.text)
-        st.session_state.messages.append({"role": "assistant", "content": response.text})
+                st.chat_message("assistant").write(response.text)
+                st.session_state.messages.append(
+                    {"role": "assistant", "content": response.text}
+                )
+
+                with st.expander("View Retrieved Chunks & Similarity Scores"):
+                    for score, chunk in scored[:4]:
+                        st.markdown(f"**Score: `{score:.3f}`**")
+                        st.write(chunk)
+                        st.divider()
+            except Exception as e:
+                st.error(f"Temporary API error, please try asking again: {e}")
 else:
     st.info("Upload a PDF above to build its vector index.")

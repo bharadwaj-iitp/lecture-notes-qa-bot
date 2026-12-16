@@ -1,0 +1,17 @@
+# Lecture Notes RAG Bot (From Scratch)
+
+A lightweight Retrieval-Augmented Generation (RAG) web app built from scratch using NumPy and the Gemini API—without LangChain or vector-DB wrappers.
+
+## How It Works
+1. **PDF Ingestion & Chunking:** Splits uploaded PDFs into overlapping 800-character chunks tagged with `[Page X]` metadata.
+2. **Semantic Embeddings:** Converts chunks and queries into vectors using `gemini-embedding-001`.
+3. **Vector Search (From Scratch):** Ranks chunks via NumPy cosine similarity and passes the top 4 excerpts + document metadata to `gemini-3.5-flash-lite`.
+4. **Explainable UI:** Built with Streamlit, featuring chat memory, answer style controls, and an expandable similarity-score inspector.
+
+## Run Locally
+```bash
+git clone [https://github.com/bharadwaj-iitp/lecture-notes-qa-bot.git](https://github.com/bharadwaj-iitp/lecture-notes-qa-bot.git)
+cd lecture-notes-qa-bot
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt

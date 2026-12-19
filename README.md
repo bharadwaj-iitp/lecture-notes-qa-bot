@@ -1,5 +1,6 @@
+##Live demo
+https://lecture-notes-app-bot-bmat9lrb46kpcymranb4gh.streamlit.app/
 # Lecture Notes RAG Bot (From Scratch)
-
 A lightweight Retrieval-Augmented Generation (RAG) web app built from scratch using NumPy and the Gemini API—without LangChain or vector-DB wrappers.
 
 ## How It Works

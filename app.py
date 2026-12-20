@@ -6,14 +6,22 @@ from pypdf import PdfReader
 from google import genai
 
 load_dotenv()
-client = genai.Client(api_key=os.getenv("GEMINI_API_KEY"))
+api_key = os.getenv("GEMINI_API_KEY") or st.secrets.get("GEMINI_API_KEY")
+client = genai.Client(api_key=api_key)
 
-st.title("Lecture Notes RAG Bot (From Scratch)")
+st.title("Lecture Notes RAG Bot (v2.0)")
 
-style = st.selectbox(
-    "Answer style:",
-    ["Concise Bullets", "Detailed Explanation", "Simple Hinglish"],
-)
+# Sidebar controls (clean UI, recruiter-friendly)
+with st.sidebar:
+    st.header("Settings")
+    style = st.selectbox(
+        "Answer style:",
+        ["Concise Bullets", "Detailed Explanation", "Simple Hinglish"],
+    )
+    top_k = st.slider("Chunks to retrieve (Top-K):", min_value=2, max_value=8, value=4)
+    if st.button("Clear chat history"):
+        st.session_state.messages = []
+        st.rerun()
 
 
 def chunk_pdf(uploaded_file, chunk_size=800, overlap=100):
@@ -29,10 +37,14 @@ def chunk_pdf(uploaded_file, chunk_size=800, overlap=100):
     return chunks, len(reader.pages)
 
 
-def get_embedding(text):
-    """Convert text into a semantic vector using Gemini's embedding model."""
-    res = client.models.embed_content(model="gemini-embedding-001", contents=text)
-    return np.array(res.embeddings[0].values)
+def embed_batch(texts, batch_size=20):
+    """Embed texts in batches to cut API calls and speed up indexing."""
+    all_vectors = []
+    for i in range(0, len(texts), batch_size):
+        batch = texts[i : i + batch_size]
+        res = client.models.embed_content(model="gemini-embedding-001", contents=batch)
+        all_vectors.extend(np.array(e.values) for e in res.embeddings)
+    return all_vectors
 
 
 def cosine_similarity(a, b):
@@ -46,10 +58,10 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 if uploaded_pdf and st.session_state.get("pdf_name") != uploaded_pdf.name:
-    with st.spinner("Chunking and indexing PDF..."):
+    with st.spinner("Chunking and batch-indexing full PDF..."):
         chunks, total_pages = chunk_pdf(uploaded_pdf)
-        chunks = chunks[:40]
-        vectors = [get_embedding(c) for c in chunks] if chunks else []
+        chunks = chunks[:200]  # Safe upper cap for free-tier APIs
+        vectors = embed_batch(chunks) if chunks else []
         st.session_state.chunks = chunks
         st.session_state.vectors = vectors
         st.session_state.total_pages = total_pages
@@ -62,10 +74,12 @@ for msg in st.session_state.messages:
 
 if uploaded_pdf:
     if not st.session_state.chunks:
-        st.error("No readable text found in this PDF (it may be scanned images). Please upload a text-based PDF.")
+        st.error(
+            "No readable text found in this PDF (it may be scanned images). Please upload a text-based PDF."
+        )
     else:
         st.caption(
-            f"Indexed {len(st.session_state.chunks)} chunks across {st.session_state.total_pages} pages"
+            f"Indexed {len(st.session_state.chunks)} chunks across {st.session_state.total_pages} pages (batch-embedded)"
         )
 
         if question := st.chat_input("Ask anything about your PDF..."):
@@ -74,7 +88,7 @@ if uploaded_pdf:
 
             try:
                 with st.spinner("Searching relevant chunks..."):
-                    q_vec = get_embedding(question)
+                    q_vec = embed_batch([question])[0]
                     scored = [
                         (cosine_similarity(q_vec, vec), chunk)
                         for vec, chunk in zip(
@@ -82,7 +96,7 @@ if uploaded_pdf:
                         )
                     ]
                     scored.sort(key=lambda x: x[0], reverse=True)
-                    top_context = "\n\n---\n\n".join(chunk for _, chunk in scored[:4])
+                    top_context = "\n\n---\n\n".join(chunk for _, chunk in scored[:top_k])
 
                     prompt = (
                         f"Document metadata: Total pages = {st.session_state.total_pages}.\n"
@@ -99,8 +113,8 @@ if uploaded_pdf:
                     {"role": "assistant", "content": response.text}
                 )
 
-                with st.expander("View Retrieved Chunks & Similarity Scores"):
-                    for score, chunk in scored[:4]:
+                with st.expander(f"View Top {top_k} Retrieved Chunks & Similarity Scores"):
+                    for score, chunk in scored[:top_k]:
                         st.markdown(f"**Score: `{score:.3f}`**")
                         st.write(chunk)
                         st.divider()

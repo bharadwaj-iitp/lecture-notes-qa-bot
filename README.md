@@ -16,3 +16,8 @@ cd lecture-notes-qa-bot
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+
+## Retrieval Evaluation (`eval.py`)
+Tested against [*Attention Is All You Need*](https://arxiv.org/pdf/1706.03762) (15 pages, `n=5` direct technical queries, `top_k=4`, `chunk_size=800`, `overlap=100`):
+- **Hit Rate@4:** 100.00% (5/5)
+- **MRR:** 1.000 (every expected page ranked #1)
